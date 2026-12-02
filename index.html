@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>股票交易计算器 · 买入成本 / 卖出收益 / 保本价</title>
+<meta name="description" content="A股股票交易计算器：计算买入含费成本、卖出净收益、手续费、印花税、过户费，并反推保本价与目标止盈价。">
+<link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+<div class="bg-glow" aria-hidden="true"></div>
+
+<header class="site-header">
+  <div class="brand">
+    <span class="brand-mark">股</span>
+    <div class="brand-text">
+      <h1>股票交易计算器</h1>
+      <p>买入成本 · 卖出收益 · 保本价 · 止盈价</p>
+    </div>
+  </div>
+  <nav class="nav">
+    <a href="#panel-input">参数</a>
+    <a href="#result">结果</a>
+    <a href="#target">保本 / 止盈</a>
+    <a href="#table">盈亏对照</a>
+  </nav>
+</header>
+
+<main class="layout">
+  <!-- 左：参数输入 -->
+  <section class="card panel panel-input" id="panel-input">
+    <div class="panel-head">
+      <h2>交易参数</h2>
+      <button type="button" class="link-btn" id="btn-reset">恢复默认</button>
+    </div>
+
+    <div class="field">
+      <label for="stock-name">股票名称 / 代码<span class="opt">选填</span></label>
+      <input id="stock-name" type="text" placeholder="如：600519 贵州茅台" autocomplete="off">
+    </div>
+
+    <div class="field-row">
+      <div class="field">
+        <label for="buy-price">买入价（元）</label>
+        <input id="buy-price" type="number" inputmode="decimal" min="0" step="0.01" value="10.00">
+      </div>
+      <div class="field">
+        <label for="shares">持仓股数</label>
+        <input id="shares" type="number" inputmode="numeric" min="1" step="100" value="1000">
+        <span class="hint" id="shares-hint">A股买入通常为 100 股整数倍</span>
+      </div>
+    </div>
+
+    <div class="field-row">
+      <div class="field">
+        <label for="sell-price">计划卖出价（元）</label>
+        <input id="sell-price" type="number" inputmode="decimal" min="0" step="0.01" value="11.00">
+      </div>
+      <div class="field">
+        <label for="sell-shares">卖出股数</label>
+        <input id="sell-shares" type="number" inputmode="numeric" min="1" step="100" value="1000">
+        <span class="hint">默认与持仓股数同步</span>
+      </div>
+    </div>
+
+    <details class="fees" id="fees-box">
+      <summary>费率设置<span id="fees-summary">万2.5 / 最低5元</span></summary>
+      <div class="fees-body">
+        <div class="field-row">
+          <div class="field">
+            <label for="commission-rate">佣金率（万分之）</label>
+            <input id="commission-rate" type="number" inputmode="decimal" min="0" step="0.1" value="2.5">
+          </div>
+          <div class="field">
+            <label for="min-commission">最低佣金（元）</label>
+            <input id="min-commission" type="number" inputmode="decimal" min="0" step="1" value="5">
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="stamp-rate">印花税（千分之，仅卖出）</label>
+            <input id="stamp-rate" type="number" inputmode="decimal" min="0" step="0.1" value="0.5">
+          </div>
+          <div class="field">
+            <label for="transfer-rate">过户费（万分之，双向）</label>
+            <input id="transfer-rate" type="number" inputmode="decimal" min="0" step="0.1" value="0.1">
+          </div>
+        </div>
+        <p class="fees-tip">默认值对应沪深A股常见标准：佣金万2.5、单笔最低5元；印花税 0.05%（卖出单边）；过户费 0.001%（双向）。请按自己券商的实际费率调整。</p>
+      </div>
+    </details>
+  </section>
+
+  <!-- 右：结果 -->
+  <section class="results" id="result" aria-live="polite">
+    <div class="error-box" id="error-box" hidden></div>
+
+    <div class="result-grid" id="result-grid">
+      <!-- 买入成本 -->
+      <article class="card result-card">
+        <div class="result-head">
+          <span class="tag tag-buy">买入</span>
+          <h3>持仓总成本</h3>
+        </div>
+        <div class="result-main">
+          <span class="big-num" id="r-total-cost">--</span>
+          <span class="unit">元</span>
+        </div>
+        <div class="kv-list">
+          <div class="kv"><span>成交金额</span><b id="r-buy-amount">--</b></div>
+          <div class="kv"><span>佣金</span><b id="r-buy-commission">--</b></div>
+          <div class="kv"><span>过户费</span><b id="r-buy-transfer">--</b></div>
+          <div class="kv kv-strong"><span>含费成本价</span><b id="r-avg-price">--</b></div>
+        </div>
+      </article>
+
+      <!-- 卖出收益 -->
+      <article class="card result-card">
+        <div class="result-head">
+          <span class="tag tag-sell">卖出</span>
+          <h3>净收益</h3>
+          <span class="pill" id="r-profit-rate">--</span>
+        </div>
+        <div class="result-main">
+          <span class="big-num" id="r-profit">--</span>
+          <span class="unit">元</span>
+        </div>
+        <div class="fee-bar" id="fee-bar" aria-hidden="true">
+          <span class="seg seg-commission" id="seg-commission"></span>
+          <span class="seg seg-stamp" id="seg-stamp"></span>
+          <span class="seg seg-transfer" id="seg-transfer"></span>
+        </div>
+        <div class="fee-legend" id="fee-legend"></div>
+        <div class="kv-list">
+          <div class="kv"><span>成交金额</span><b id="r-sell-amount">--</b></div>
+          <div class="kv"><span>佣金</span><b id="r-sell-commission">--</b></div>
+          <div class="kv"><span>印花税</span><b id="r-sell-stamp">--</b></div>
+          <div class="kv"><span>过户费</span><b id="r-sell-transfer">--</b></div>
+          <div class="kv"><span>费用合计</span><b id="r-sell-fees">--</b></div>
+          <div class="kv kv-strong"><span>卖出净到账</span><b id="r-sell-net">--</b></div>
+        </div>
+      </article>
+
+      <!-- 保本 / 止盈 -->
+      <article class="card result-card card-wide" id="target">
+        <div class="result-head">
+          <span class="tag tag-calc">反推</span>
+          <h3>保本价与目标止盈价</h3>
+          <button type="button" class="link-btn" id="btn-copy">复制结果</button>
+        </div>
+        <div class="target-grid">
+          <div class="target-box">
+            <span class="target-label">保本卖出价</span>
+            <div class="result-main"><span class="big-num" id="r-breakeven">--</span><span class="unit">元</span></div>
+            <span class="target-note" id="r-breakeven-note">净收益为 0 的最低卖出价</span>
+            <button type="button" class="ghost-btn" data-set-price="breakeven">按保本价卖出</button>
+          </div>
+          <div class="target-box">
+            <label class="target-label" for="target-rate">目标收益率（可自定义）</label>
+            <div class="rate-input">
+              <input id="target-rate" type="number" inputmode="decimal" min="0" step="0.1" value="10" autocomplete="off">
+              <span class="rate-unit">%</span>
+            </div>
+            <div class="chips" id="target-chips">
+              <button type="button" class="chip" data-rate="5">5%</button>
+              <button type="button" class="chip is-active" data-rate="10">10%</button>
+              <button type="button" class="chip" data-rate="20">20%</button>
+              <button type="button" class="chip" data-rate="30">30%</button>
+            </div>
+            <div class="target-price-row">
+              <span class="target-label">所需卖出价</span>
+              <div class="result-main small"><span class="big-num" id="r-target-price">--</span><span class="unit">元</span></div>
+            </div>
+            <span class="target-note" id="r-target-note">按该价格卖出可达到目标收益率</span>
+            <button type="button" class="ghost-btn" data-set-price="target">按目标价卖出</button>
+          </div>
+        </div>
+      </article>
+    </div>
+
+    <p class="result-note">本工具计算结果仅供参考，不构成投资建议，实际费用以券商对账单为准。</p>
+  </section>
+
+  <!-- 对照表 -->
+  <section class="card panel table-panel" id="table">
+    <div class="panel-head">
+      <h2>不同卖出价的盈亏对照</h2>
+      <span class="panel-sub" id="table-sub">以含费成本价为中心，每档 2%</span>
+    </div>
+    <div class="table-scroll">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>卖出价</th>
+            <th>较成本价</th>
+            <th>成交金额</th>
+            <th>佣金</th>
+            <th>印花税</th>
+            <th>过户费</th>
+            <th>费用合计</th>
+            <th>净到账</th>
+            <th>净收益</th>
+            <th>收益率</th>
+          </tr>
+        </thead>
+        <tbody id="table-body"></tbody>
+      </table>
+    </div>
+    <p class="table-tip">点击任意一行可将该价格填入“计划卖出价”。红色为盈利，绿色为亏损（A股习惯配色）。</p>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="disclaimer">
+    <div class="disclaimer-head">
+      <span class="disclaimer-icon" aria-hidden="true">!</span>
+      <h2>免责声明</h2>
+    </div>
+    <ol class="disclaimer-list">
+      <li>本工具仅用于股票交易费用的<strong>估算与学习参考</strong>，不构成任何投资建议、投资咨询、买卖要约或收益承诺。据此进行的任何投资决策及其后果，由使用者自行承担。</li>
+      <li>计算结果基于页面当前费率参数与标准费用模型推算，<strong>可能与券商实际收费存在差异</strong>。佣金费率、最低收费、各类规费由券商确定，印花税、过户费等规则亦可能随监管政策调整，一切以券商对账单、成交回报及官方公告为准。</li>
+      <li>本工具不保证计算结果的完全准确、及时或适用于特定用途，不对因使用或依赖本工具产生的任何直接或间接损失（包括但不限于资金损失、利润损失）承担责任。</li>
+      <li>“保本价”“目标止盈价”等反推结果为纯数学计算结果，<strong>不代表实际可实现</strong>；市价波动、涨跌停、流动性不足、分红送股、除权除息、税费政策变化等因素均可能导致结果偏离。</li>
+      <li>股市有风险，入市需谨慎。投资者应独立判断并自行核实相关费用与数据，必要时应咨询具备资质的专业人士。</li>
+      <li>使用本工具即表示您已阅读、理解并同意本声明全部内容。</li>
+    </ol>
+  </div>
+
+  <div class="footer-meta">
+    <p><b>费用规则参考：</b>佣金由券商决定（含经手费、证管费等），多数券商单笔最低 5 元；印花税按卖出金额 0.05% 单边收取（2023-08-28 起由 0.1% 减半）；过户费按成交金额 0.001% 双向收取。</p>
+    <p class="muted">股票交易计算器 · 仅供个人学习与日常估算使用。</p>
+  </div>
+</footer>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script src="assets/app.js"></script>
+</body>
+</html>
